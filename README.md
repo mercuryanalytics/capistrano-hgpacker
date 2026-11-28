@@ -18,7 +18,7 @@ Requires Capistrano 3 and Ruby 3.1+ on the machine running `cap`.
 ```ruby
 # Gemfile
 group :development do
-  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.10.0", require: false
+  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.11.0", require: false
 end
 ```
 
@@ -146,12 +146,23 @@ Defaults:
 | `/usr/local/bin/resque-pool-app` (0755) | `:resque` |
 | `/etc/systemd/system/resque-pool-watchdog@.service` and `.timer` | `:resque` |
 | `/etc/systemd/system/resque-pool@<app>.service.d/10-memory.conf`, only when `:hgpacker_resque_memory` is set | `:resque` |
+| `/etc/systemd/system/user-<uid>.slice.d/10-memory.conf`, only when `:hgpacker_user_memory` is set | its `roles:` |
 
 ### `:hgpacker_resque_memory`
 
 `set :hgpacker_resque_memory, high: "3G", max: "4G"` installs a drop-in on `:resque`
 hosts setting `MemoryHigh`/`MemoryMax` for `resque-pool@<app>`. Either key may be
 left out. Unset (the default), no drop-in is installed.
+
+### `:hgpacker_user_memory`
+
+`set :hgpacker_user_memory, high: "6G", roles: :cron` installs
+`/etc/systemd/system/user-<uid>.slice.d/10-memory.conf` on the hosts in `roles:` (default
+`:all`), setting `MemoryHigh`/`MemoryMax` on the deploy user's slice. That slice holds the
+user's SSH sessions and cron jobs, not services, so it limits operator consoles and
+scheduled rake tasks. `uid:` is the deploy user's uid (default 1001, the `deployer` on the
+hg-packer AMI). Either limit may be left out; prefer `high:` alone, which throttles and
+never kills. Unset (the default), nothing is installed.
 
 ### `:hgpacker_services`
 

@@ -53,6 +53,10 @@ namespace :hgpacker do
         files["/etc/systemd/system/resque-pool@#{fetch(:application)}.service.d/10-memory.conf"] =
           { source: "resque-pool-memory.conf.erb", roles: :resque }
       end
+      if (memory = fetch(:hgpacker_user_memory))
+        files["/etc/systemd/system/user-#{memory.fetch(:uid, 1001)}.slice.d/10-memory.conf"] =
+          { source: "user-slice-memory.conf.erb", roles: memory.fetch(:roles, :all) }
+      end
       files
     }
   end

@@ -56,6 +56,7 @@ RSpec.describe "hgpacker tasks", type: :task do
                                               /usr/local/bin/resque-pool-app
                                               /etc/systemd/system/resque-pool-watchdog@.service
                                               /etc/systemd/system/resque-pool@talaria.service.d/10-memory.conf
+                                              /etc/systemd/system/user-1001.slice.d/10-memory.conf
                                               /etc/systemd/system/caduceus@.service
                                               /etc/hgpacker/talaria.manifest
                                             ])

@@ -40,7 +40,7 @@ Boundary: this gem is glue between an app and the hg-packer AMI. The AMI owns th
 
 ## Configurable settings
 
-See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`.
+See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_user_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`.
 
 ## Conventions
 

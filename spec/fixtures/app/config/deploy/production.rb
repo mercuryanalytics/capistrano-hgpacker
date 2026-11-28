@@ -6,6 +6,7 @@ server "aws1", user: "deployer", roles: %w[web app db]
 
 append :required_packages, "libvips", "poppler-utils"
 set :hgpacker_resque_memory, high: "3G", max: "4G"
+set :hgpacker_user_memory, high: "6G", roles: :cron, uid: 1001
 set :hgpacker_host_files, lambda {
   {
     "/etc/systemd/system/caduceus@.service" => { source: "caduceus@.service.erb", roles: :app },
