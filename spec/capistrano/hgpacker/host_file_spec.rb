@@ -26,6 +26,11 @@ RSpec.describe Capistrano::Hgpacker::HostFile do
       expect(build("/etc/x.conf", { source: "resque-pool-memory.conf.erb" }).content).to eq("[Service]\nMemoryMax=4G\n")
     end
 
+    it "renders the user slice limits" do
+      settings[:hgpacker_user_memory] = { high: "6G" }
+      expect(build("/etc/x.conf", { source: "user-slice-memory.conf.erb" }).content).to eq("[Slice]\nMemoryHigh=6G\n")
+    end
+
     it "prefers the app's config/hgpacker over the gem's files" do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "resque-pool@.service"), "app's own\n")

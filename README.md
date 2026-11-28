@@ -18,7 +18,7 @@ Requires Capistrano 3 and Ruby 3.1+ on the machine running `cap`.
 ```ruby
 # Gemfile
 group :development do
-  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.10.0", require: false
+  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.11.0", require: false
 end
 ```
 
@@ -84,6 +84,7 @@ Because the roles live on the instance, changing what a box does (say, adding
 | `before deploy` | `hgpacker:resque:check_stale` | Fails the deploy if a resque-pool master on a `:resque` host is older than the last release cutover |
 | `after deploy:check` | `hgpacker:setup` | `required_packages`, then `host_files` |
 | `after deploy:publishing` | `deploy:restart` → `hgpacker:restart` | `systemctl enable` and the configured verb for each service |
+| `after deploy:failed` | `hgpacker:resque:start` | `systemctl start resque-pool@<app>` on its hosts, unless removed from `:hgpacker_services` |
 
 Every task can also be run by hand:
 
@@ -94,6 +95,7 @@ Every task can also be run by hand:
 | `hgpacker:host_files` | Install changed host files, `daemon-reload` if needed, rewrite the manifest |
 | `hgpacker:restart` | Enable each service and apply its verb |
 | `hgpacker:resque:check_stale` | The stale-master check |
+| `hgpacker:resque:start` | Start `resque-pool@<app>` on `:resque` hosts |
 | `hgpacker:check` | Compare the configured files, each host's manifest, and the files on the host; print every disagreement and fail if there is any |
 
 `hgpacker:check` compares content digests only; a changed mode or owner is not
@@ -144,12 +146,23 @@ Defaults:
 | `/usr/local/bin/resque-pool-app` (0755) | `:resque` |
 | `/etc/systemd/system/resque-pool-watchdog@.service` and `.timer` | `:resque` |
 | `/etc/systemd/system/resque-pool@<app>.service.d/10-memory.conf`, only when `:hgpacker_resque_memory` is set | `:resque` |
+| `/etc/systemd/system/user-<uid>.slice.d/10-memory.conf`, only when `:hgpacker_user_memory` is set | its `roles:` |
 
 ### `:hgpacker_resque_memory`
 
 `set :hgpacker_resque_memory, high: "3G", max: "4G"` installs a drop-in on `:resque`
 hosts setting `MemoryHigh`/`MemoryMax` for `resque-pool@<app>`. Either key may be
 left out. Unset (the default), no drop-in is installed.
+
+### `:hgpacker_user_memory`
+
+`set :hgpacker_user_memory, high: "6G", roles: :cron` installs
+`/etc/systemd/system/user-<uid>.slice.d/10-memory.conf` on the hosts in `roles:` (default
+`:all`), setting `MemoryHigh`/`MemoryMax` on the deploy user's slice. That slice holds the
+user's SSH sessions and cron jobs, not services, so it limits operator consoles and
+scheduled rake tasks. `uid:` is the deploy user's uid (default 1001, the `deployer` on the
+hg-packer AMI). Either limit may be left out; prefer `high:` alone, which throttles and
+never kills. Unset (the default), nothing is installed.
 
 ### `:hgpacker_services`
 
@@ -161,16 +174,25 @@ the next starts. Defaults:
 
 | Unit | Roles | Verb |
 |---|---|---|
-| `passenger@<app>` | `:web`, in sequence, 5 s apart | `reload-or-restart` |
 | `resque-pool@<app>` | `:resque` | `reload-or-restart` |
 | `resque-pool-watchdog@<app>.timer` | `:resque` | `start` |
+| `passenger@<app>` | `:web`, in sequence, 5 s apart | `reload-or-restart` |
+
+The resque pool restarts first, so a failed Passenger restart cannot leave the
+old pool running a release that `deploy:cleanup` may later prune.
+The cost: a failed Passenger restart leaves new-release workers behind old-release
+web processes until the next deploy.
 
 ```ruby
 set :hgpacker_services, -> { { "caduceus@#{fetch(:application)}" => { roles: :app } } }
 ```
 
-Only `deploy:restart` is hooked. A service that must also stop around migrations
-or start again on `deploy:failed` keeps those hooks in the app. Removing a service
+Only `deploy:restart` is hooked, plus `hgpacker:resque:start` on `deploy:failed`.
+That start follows this hash: removing `resque-pool@<app>` skips it, and its
+`roles` pick the hosts. A failed start warns rather than raising, so the app's own
+`deploy:failed` hooks still run.
+Any other service that must stop around migrations or start again on
+`deploy:failed` keeps those hooks in the app. Removing a service
 from the hash does not stop or disable it on the host.
 ### `:hgpacker_manifest_path`
 
