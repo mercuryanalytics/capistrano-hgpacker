@@ -28,9 +28,9 @@ module Cap
     end
   end
 
-  def self.run(*args)
-    RUNS[args] ||= begin
-      output, status = Open3.capture2e({ "BUNDLE_GEMFILE" => GEMFILE }, "bundle", "exec", "cap", *args, "--dry-run", chdir: APP)
+  def self.run(*args, env: {})
+    RUNS[[env, *args]] ||= begin
+      output, status = Open3.capture2e({ "BUNDLE_GEMFILE" => GEMFILE }.merge(env), "bundle", "exec", "cap", *args, "--dry-run", chdir: APP)
       raise "cap #{args.join(' ')} failed:\n#{output}" unless status.success?
 
       Result.new(output.gsub(%r{\e\[[0-9;]*m}, ""))

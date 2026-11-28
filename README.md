@@ -56,6 +56,27 @@ The gem acts on three roles: `:web` (Passenger), `:resque` (the resque pool), an
 every release host (packages, and any host file or service with `roles: :all`).
 Give the `resque` role only to hosts that should run workers.
 
+### Servers from the deploy workflow
+
+Hosts deployed through hg-terraform's deploy workflow are EC2 instances selected
+by tag. The workflow exports `DEPLOY_HOSTS` (instance ids, comma-separated) and
+`DEPLOY_ROLES` (`i-abc=web+app+db,i-def=app`), built from each instance's `Roles`
+tag. Tag values cannot contain commas, so roles within a host are joined with `+`.
+`hgpacker_servers` turns that into Capistrano servers:
+
+```ruby
+# config/deploy/production.rb
+hgpacker_servers user: "deployer"
+```
+
+A host with no `Roles` tag fails the deploy, since its roles are unknown. A stage
+whose hosts predate the tag can pass `default_roles: %w[web app db]`, which any
+untagged host gets. Server options such as `user:` pass through. It fails when
+`DEPLOY_HOSTS` is empty, so a stage using it can only be deployed by the workflow.
+
+Because the roles live on the instance, changing what a box does (say, adding
+`resque`) is a tag change followed by a deploy, not an app commit.
+
 ## What runs when
 
 | Hook | Task | Does |

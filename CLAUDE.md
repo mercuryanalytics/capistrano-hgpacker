@@ -30,6 +30,7 @@ Boundary: this gem is glue between an app and the hg-packer AMI. The AMI owns th
 
 - `lib/capistrano/hgpacker.rb` is the real entry point: it requires the helpers and `load`s each rake file under `lib/capistrano/tasks/`. A new task file does nothing until it is added there. (`lib/capistrano-hgpacker.rb` is deliberately empty; Bundler.require loads it in the app.)
 - Plain-Ruby logic (merging settings, rendering/locating sources, remote-state parsing, manifest and drift) lives in `lib/capistrano/hgpacker/*.rb` so it can be specced without SSH. Keep the rake files thin.
+- `hgpacker/servers.rb` + `hgpacker_servers` (top of `tasks/hgpacker.rake`) — stage-file helper turning the deploy workflow's `DEPLOY_HOSTS`/`DEPLOY_ROLES` (from the instance `Roles` tag, roles joined with `+`) into `server` calls.
 - `tasks/hgpacker.rake` — defaults, `hgpacker:setup` (`required_packages` + `host_files`, hooked after `deploy:check`), `hgpacker:check`.
 - `tasks/services.rake` — `hgpacker:restart`, hooked via `deploy:restart` after `deploy:publishing`.
 - `tasks/resque.rake` — `hgpacker:resque:check_stale`, hooked `before :deploy`.

@@ -4,6 +4,7 @@ require "capistrano/hgpacker/version"
 require "capistrano/hgpacker/settings"
 require "capistrano/hgpacker/host_file"
 require "capistrano/hgpacker/manifest"
+require "capistrano/hgpacker/servers"
 
 load File.expand_path("tasks/hgpacker.rake", __dir__)
 load File.expand_path("tasks/services.rake", __dir__)

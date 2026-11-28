@@ -3,6 +3,16 @@
 require "securerandom"
 require "stringio"
 
+# Declares the deploy workflow's hosts as servers, with the roles from each instance's
+# Roles tag (DEPLOY_HOSTS / DEPLOY_ROLES). Call it from a stage file; server options
+# (user:, etc.) pass through. A host with no tag gets `default_roles`, or fails the
+# deploy when there is none.
+def hgpacker_servers(default_roles: nil, **options)
+  Capistrano::Hgpacker::Servers.parse(ENV.fetch("DEPLOY_HOSTS", nil), ENV.fetch("DEPLOY_ROLES", nil), default_roles: default_roles).each do |host, roles|
+    server host, roles: roles, **options
+  end
+end
+
 namespace :hgpacker do
   def hgpacker_host_files
     files = Capistrano::Hgpacker::Settings.merge(fetch(:hgpacker_default_host_files), fetch(:hgpacker_host_files))

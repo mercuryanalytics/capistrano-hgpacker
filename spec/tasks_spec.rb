@@ -100,4 +100,19 @@ RSpec.describe "hgpacker tasks", type: :task do
       expect(restart["web0"]).to eq(["sudo systemctl enable passenger@talaria", "sudo systemctl reload-or-restart passenger@talaria"])
     end
   end
+
+  describe "hgpacker_servers" do
+    it "gives each deploy host the roles from its tag, so only :web hosts restart passenger" do
+      env = { "DEPLOY_HOSTS" => "i-web,i-app", "DEPLOY_ROLES" => "i-web=web+app,i-app=app" }
+      expect(Cap.run("tagged", "hgpacker:restart", env: env).commands.keys).to eq(["i-web"])
+    end
+
+    it "gives an untagged host the stage's default roles" do
+      expect(Cap.run("tagged", "hgpacker:restart", env: { "DEPLOY_HOSTS" => "i-x" }).commands.keys).to eq(["i-x"])
+    end
+
+    it "fails the deploy when DEPLOY_HOSTS is empty" do
+      expect { Cap.run("tagged", "hgpacker:restart") }.to raise_error(%r{DEPLOY_HOSTS is empty})
+    end
+  end
 end
