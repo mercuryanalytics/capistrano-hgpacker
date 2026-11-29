@@ -34,13 +34,14 @@ Boundary: this gem is glue between an app and the hg-packer AMI. The AMI owns th
 - `tasks/hgpacker.rake` — defaults, `hgpacker:setup` (`required_packages` + `host_files`, hooked after `deploy:check`), `hgpacker:check`.
 - `tasks/services.rake` — `hgpacker:restart`, hooked via `deploy:restart` after `deploy:publishing`.
 - `tasks/resque.rake` — `hgpacker:resque:check_stale`, hooked `before :deploy`, and `hgpacker:resque:start`, hooked `after "deploy:failed"`.
+- `tasks/verify.rake` — `hgpacker_check` and `hgpacker:verify` (`checks`, `report`); `hgpacker/verify.rb` holds the Recorder and parsing. The in-app checks are `files/verify_app.rb`, piped to `bin/rails runner -` because consumers have the gem in the development group; it must stay read-only. `/up`, ALB and `/cable` checks belong to the deploy workflow, not here.
 - `files/` — default host-file sources. `resque-pool@.service` and `resque-pool-app` came from thoth's hosts (commit 9ed6cdd); keep later changes to them minimal and deliberate, since thoth's adoption is checked by diffing against that baseline.
 - Helpers are `def`s inside namespace blocks, which makes them global methods on the Rake DSL; prefix them `hgpacker_`.
 - Defaults are set in tasks hooked `after "load:defaults"`. Host files and services each have a gem default setting (`hgpacker_default_*`) and an app setting (`hgpacker_*`) merged over it by key, with `nil` removing a default.
 
 ## Configurable settings
 
-See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_user_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`.
+See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_user_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`, and the `:hgpacker_verify_*` settings.
 
 ## Conventions
 

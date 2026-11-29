@@ -5,6 +5,7 @@ require "capistrano/hgpacker/settings"
 require "capistrano/hgpacker/host_file"
 require "capistrano/hgpacker/manifest"
 require "capistrano/hgpacker/servers"
+require "capistrano/hgpacker/verify"
 
 Dir[File.join(__dir__, "support", "*.rb")].each {|f| require f }
 

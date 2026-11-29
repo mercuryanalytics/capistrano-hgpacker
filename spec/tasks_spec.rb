@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 RSpec.describe "hgpacker tasks", type: :task do
   def installs(commands)
     commands.filter_map {|c| c[%r{^sudo install .* (\S+)$}, 1] }
@@ -147,6 +149,55 @@ RSpec.describe "hgpacker tasks", type: :task do
 
     it "fails the deploy when discovery finds nothing" do
       expect { Cap.run("tagged", "hgpacker:restart", env: { "FAKE_AWS_JSON" => instances }) }.to raise_error(%r{no instances tagged Application=talaria, Environment=tagged})
+    end
+  end
+
+  describe "hgpacker:verify" do
+    let(:report) { File.join(Dir.mktmpdir, "report.json") }
+    let(:run) { Cap.run("production", "hgpacker:verify", "--trace", env: { "HGPACKER_VERIFY_REPORT" => report, "LOG_LEVEL" => "debug" }, allow_failure: true) }
+    let(:results) { run && JSON.parse(File.read(report)) }
+
+    it "runs the checks, then an app's hooked checks, then the report" do
+      tasks = run.executed_tasks
+      expect(tasks.index("hgpacker:verify:checks")).to be < tasks.index("app:verify_extra")
+      expect(tasks.index("app:verify_extra")).to be < tasks.index("hgpacker:verify:report")
+    end
+
+    it "does not run deploy:check or setup, so it cannot rewrite the manifest" do
+      expect(run.executed_tasks).not_to include("deploy:check", "hgpacker:setup")
+      expect(run.all_commands.grep(%r{\bsudo install\b})).to be_empty
+    end
+
+    it "exits non-zero when any check failed (a dry run finds nothing on the hosts)" do
+      expect(run.status).not_to be_success
+    end
+
+    it "checks units by role: web hosts have passenger and lack resque, resque hosts the reverse" do
+      by_host = results.group_by {|r| r["host"] }.transform_values {|rs| rs.map {|r| r["name"] } }
+      expect(by_host["aws1"]).to include("passenger@talaria is active", "resque-pool@talaria is absent")
+      expect(by_host["aws1"]).not_to include("resque-pool@talaria is active")
+      expect(by_host["aws0"]).to include("resque-pool@talaria is active", "passenger@talaria is absent", "extra cron check")
+      expect(by_host["aws1"]).not_to include("extra cron check")
+    end
+
+    it "reports name, host, role, status, detail and duration for each check" do
+      expect(results).to all(include("name", "host", "role", "status", "detail", "duration"))
+    end
+
+    it "runs the in-app script in the release with the host's roles, and no deploy-time secrets" do
+      command = run.commands["aws1"].find {|c| c.include?("rails runner") }
+      expect(command).to include("base64 -d", "HGPACKER_ROLES=web+app+db", "RAILS_ENV=production", "bin/rails runner -")
+    end
+
+    it "records one failed entry when the in-app script gives no results" do
+      app = results.find {|r| r["host"] == "aws1" && r["name"] == "in-app checks ran" }
+      expect(app).to include("status" => "fail")
+      expect(app["detail"]).to include("no output from the in-app script")
+    end
+
+    it "skips the manifest check from a checkout that is not the deployed ref" do
+      manifest = results.find {|r| r["host"] == "aws1" && r["name"] == "manifest matches" }
+      expect(manifest["detail"]).to include("skipped: checkout is not the deployed ref")
     end
   end
 end

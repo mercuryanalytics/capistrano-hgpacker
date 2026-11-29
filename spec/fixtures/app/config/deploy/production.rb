@@ -19,3 +19,11 @@ set :hgpacker_services, lambda {
     "resque-pool-watchdog@#{fetch(:application)}.timer" => nil
   }
 }
+
+# An app extending the verify phase with its own check.
+namespace :app do
+  task :verify_extra do
+    on(roles(:cron)) { hgpacker_check("extra cron check", role: "cron") { true } }
+  end
+end
+after "hgpacker:verify:checks", "app:verify_extra"

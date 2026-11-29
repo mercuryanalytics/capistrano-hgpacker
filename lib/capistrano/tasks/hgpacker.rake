@@ -28,6 +28,14 @@ namespace :hgpacker do
     Capistrano::Hgpacker::HostFile.parse_remote(sha256sum, stat)
   end
 
+  # [[path, problem], ...] between the configured files for `host`, its manifest, and its files.
+  def hgpacker_manifest_problems(files, manifest_path, host)
+    mine = files.select {|f| f.for?(host.roles) }
+    manifest = Capistrano::Hgpacker::Manifest.parse(capture(:cat, manifest_path, "2>/dev/null", raise_on_non_zero_exit: false))
+    digests = hgpacker_remote_state(manifest.keys).transform_values {|s| s[:digest] }
+    Capistrano::Hgpacker::Manifest.drift(mine, manifest, digests)
+  end
+
   def hgpacker_install(content, destination, mode: "0644", user: "root", group: "root")
     tmp = "hgpacker-#{SecureRandom.hex(8)}"
     upload! StringIO.new(content), tmp
@@ -120,10 +128,7 @@ namespace :hgpacker do
     drifted = Queue.new
 
     on release_roles :all do |host|
-      mine = files.select {|f| f.for?(host.roles) }
-      manifest = Capistrano::Hgpacker::Manifest.parse(capture(:cat, manifest_path, "2>/dev/null", raise_on_non_zero_exit: false))
-      digests = hgpacker_remote_state(manifest.keys).transform_values {|s| s[:digest] }
-      problems = Capistrano::Hgpacker::Manifest.drift(mine, manifest, digests)
+      problems = hgpacker_manifest_problems(files, manifest_path, host)
       problems.each {|path, problem| warn "hgpacker: #{host} #{path}: #{problem}" }
       drifted << host.to_s if problems.any?
       info "hgpacker: #{host} matches its manifest" if problems.empty?
