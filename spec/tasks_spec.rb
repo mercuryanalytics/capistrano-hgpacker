@@ -121,7 +121,7 @@ RSpec.describe "hgpacker tasks", type: :task do
       { "Reservations" => [{ "Instances" => specs.map do |id, name, roles|
         tags = [{ "Key" => "Name", "Value" => name }]
         tags << { "Key" => "Roles", "Value" => roles } if roles
-        { "InstanceId" => id, "Tags" => tags }
+        { "InstanceId" => id, "State" => { "Name" => "running" }, "Tags" => tags }
       end }] }.to_json
     end
 
@@ -146,7 +146,7 @@ RSpec.describe "hgpacker tasks", type: :task do
     end
 
     it "fails the deploy when discovery finds nothing" do
-      expect { Cap.run("tagged", "hgpacker:restart", env: { "FAKE_AWS_JSON" => instances }) }.to raise_error(%r{no running instances tagged Application=talaria, Environment=tagged})
+      expect { Cap.run("tagged", "hgpacker:restart", env: { "FAKE_AWS_JSON" => instances }) }.to raise_error(%r{no instances tagged Application=talaria, Environment=tagged})
     end
   end
 end

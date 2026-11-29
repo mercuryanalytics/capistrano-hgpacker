@@ -18,7 +18,7 @@ Requires Capistrano 3 and Ruby 3.1+ on the machine running `cap`.
 ```ruby
 # Gemfile
 group :development do
-  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.12.0", require: false
+  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.12.1", require: false
 end
 ```
 
@@ -72,13 +72,14 @@ It picks the instances one of two ways, and reads tags the same way in both:
 - **`DEPLOY_HOSTS` set** (instance ids, comma-separated; what hg-terraform's deploy
   workflow exports): those instances, with the instance id as the host. `DEPLOY_ROLES`
   is no longer read.
-- **Otherwise** (a developer running `cap production deploy`): running instances tagged
+- **Otherwise** (a developer running `cap production deploy`): instances tagged
   `Application=<:application>` and `Environment=<stage>`, or those whose `Name` tag is in
   `names: %w[aws0 aws1]`. The host is the `Name` tag plus `host_suffix`, so it matches
   your `~/.ssh/config` alias (`aws0-next` becomes `aws0-next.us-east-1`).
 
 Lookups run the `aws` CLI, so a laptop needs it installed and signed in (SSO). It fails
-if no instance is found, a named instance isn't running, an instance has no `Name` tag
+if no instance is found, a matching instance isn't running (stopped, stopping or pending;
+terminated ones are ignored), a named instance isn't found, an instance has no `Name` tag
 (laptop path), or an instance has no `Roles` tag and `default_roles` is empty.
 
 An instance with no `Roles` tag gets `web`, `app` and `db`, Capistrano's base roles,

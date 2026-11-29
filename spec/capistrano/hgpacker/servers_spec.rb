@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe Capistrano::Hgpacker::Servers do
-  def instance(id, name, roles = "")
-    described_class::Instance.new(id, name, roles.split("+"))
+  def instance(id, name, roles = "", state = "running")
+    described_class::Instance.new(id, name, roles.split("+"), state)
   end
 
   let(:calls) { [] }
@@ -50,22 +50,37 @@ RSpec.describe Capistrano::Hgpacker::Servers do
     it "finds running instances by Application and Environment, host being Name plus suffix, sorted" do
       found.push(instance("i-b", "aws1-next", "web+app"), instance("i-a", "aws0-next", "app"))
       expect(resolve(host_suffix: ".us-east-1")).to eq([["aws0-next.us-east-1", [:app]], ["aws1-next.us-east-1", %i[web app]]])
-      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=running", "Name=tag:Application,Values=talaria", "Name=tag:Environment,Values=production"]])
+      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=pending,running,stopping,stopped", "Name=tag:Application,Values=talaria", "Name=tag:Environment,Values=production"]])
     end
 
     it "finds instances by Name tag when names are given" do
       found.push(instance("i-a", "aws0", "app"))
       expect(resolve(names: %w[aws0])).to eq([["aws0", [:app]]])
-      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=running", "Name=tag:Name,Values=aws0"]])
+      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=pending,running,stopping,stopped", "Name=tag:Name,Values=aws0"]])
     end
 
     it "fails when nothing is found" do
-      expect { resolve }.to raise_error(ArgumentError, %r{no running instances tagged Application=talaria, Environment=production})
+      expect { resolve }.to raise_error(ArgumentError, %r{no instances tagged Application=talaria, Environment=production})
     end
 
-    it "fails when a requested name isn't running" do
+    it "fails, saying so, when a matching instance is stopped, even if others are running" do
+      found.push(instance("i-a", "aws0", "app"), instance("i-b", "aws1", "app", "stopped"))
+      expect { resolve }.to raise_error(ArgumentError, %r{i-b \(aws1\) is stopped; start it before deploying})
+    end
+
+    it "fails, saying so, when a named instance is stopped" do
+      found.push(instance("i-a", "aws0", "app", "stopped"))
+      expect { resolve(names: %w[aws0]) }.to raise_error(ArgumentError, %r{i-a \(aws0\) is stopped; start it})
+    end
+
+    it "asks to wait for an instance that is stopping or pending" do
+      found.push(instance("i-a", "aws0", "app", "stopping"))
+      expect { resolve }.to raise_error(ArgumentError, %r{i-a \(aws0\) is stopping; wait until it is running})
+    end
+
+    it "fails when a requested name isn't found" do
       found.push(instance("i-a", "aws0", "app"))
-      expect { resolve(names: %w[aws0 aws1]) }.to raise_error(ArgumentError, %r{no running instance named aws1})
+      expect { resolve(names: %w[aws0 aws1]) }.to raise_error(ArgumentError, %r{no instance named aws1})
     end
 
     it "fails for an instance with no Name tag" do
@@ -94,10 +109,10 @@ RSpec.describe Capistrano::Hgpacker::Servers do
   describe ".parse_instances" do
     it "reads id, Name and Roles from describe-instances output" do
       json = { "Reservations" => [{ "Instances" => [
-        { "InstanceId" => "i-a", "Tags" => [{ "Key" => "Name", "Value" => "aws0" }, { "Key" => "Roles", "Value" => "web+app" }] },
-        { "InstanceId" => "i-b" }
+        { "InstanceId" => "i-a", "State" => { "Name" => "running" }, "Tags" => [{ "Key" => "Name", "Value" => "aws0" }, { "Key" => "Roles", "Value" => "web+app" }] },
+        { "InstanceId" => "i-b", "State" => { "Name" => "stopped" } }
       ] }] }.to_json
-      expect(described_class.parse_instances(json)).to eq([described_class::Instance.new("i-a", "aws0", %w[web app]), described_class::Instance.new("i-b", nil, [])])
+      expect(described_class.parse_instances(json)).to eq([described_class::Instance.new("i-a", "aws0", %w[web app], "running"), described_class::Instance.new("i-b", nil, [], "stopped")])
     end
   end
 end

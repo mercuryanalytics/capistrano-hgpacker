@@ -8,7 +8,10 @@ module Capistrano
     # Roles come from each instance's `Roles` tag, joined with `+` because tag values
     # cannot contain commas.
     module Servers
-      Instance = Struct.new(:id, :name, :roles)
+      Instance = Struct.new(:id, :name, :roles, :state)
+
+      # Terminated instances keep their tags for a while after a replace, so they are left out.
+      LIVE_STATES = %w[pending running stopping stopped].freeze
 
       DEFAULT_ROLES = %w[web app db].freeze
 
@@ -38,20 +41,27 @@ module Capistrano
       end
 
       def discover(aws, application, stage, names)
-        filters = ["Name=instance-state-name,Values=running"]
+        filters = ["Name=instance-state-name,Values=#{LIVE_STATES.join(',')}"]
         filters += names.empty? ? ["Name=tag:Application,Values=#{application}", "Name=tag:Environment,Values=#{stage}"] : ["Name=tag:Name,Values=#{names.join(',')}"]
         instances = aws.call(["--filters", *filters])
         what = names.empty? ? "tagged Application=#{application}, Environment=#{stage}" : "named #{names.join(', ')}"
-        raise ArgumentError, "no running instances #{what}" if instances.empty?
+        raise ArgumentError, "no instances #{what}" if instances.empty?
+
+        not_running = instances.reject {|i| i.state == "running" }
+        raise ArgumentError, not_running.map {|i| not_running_message(i) }.join("; ") unless not_running.empty?
 
         missing = names - instances.map(&:name)
-        raise ArgumentError, "no running instance named #{missing.join(', ')}" unless missing.empty?
+        raise ArgumentError, "no instance named #{missing.join(', ')}" unless missing.empty?
 
         instances
       end
 
       # Tags are free text and the Name becomes an ssh host.
       HOSTNAME = %r{\A[A-Za-z0-9][A-Za-z0-9._-]*\z}
+
+      def not_running_message(instance)
+        "#{instance.id} (#{instance.name}) is #{instance.state}; " + (instance.state == "stopped" ? "start it before deploying" : "wait until it is running")
+      end
 
       def require_name(instance)
         name = instance.name.to_s
@@ -73,7 +83,7 @@ module Capistrano
       def parse_instances(json)
         JSON.parse(json).fetch("Reservations", []).flat_map {|r| r.fetch("Instances", []) }.map do |i|
           tags = i.fetch("Tags", []).to_h {|t| [t["Key"], t["Value"]] }
-          Instance.new(i.fetch("InstanceId"), tags["Name"], tags.fetch("Roles", "").split("+").map(&:strip).reject(&:empty?))
+          Instance.new(i.fetch("InstanceId"), tags["Name"], tags.fetch("Roles", "").split("+").map(&:strip).reject(&:empty?), i.dig("State", "Name"))
         end
       end
 
