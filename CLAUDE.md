@@ -30,7 +30,7 @@ Boundary: this gem is glue between an app and the hg-packer AMI. The AMI owns th
 
 - `lib/capistrano/hgpacker.rb` is the real entry point: it requires the helpers and `load`s each rake file under `lib/capistrano/tasks/`. A new task file does nothing until it is added there. (`lib/capistrano-hgpacker.rb` is deliberately empty; Bundler.require loads it in the app.)
 - Plain-Ruby logic (merging settings, rendering/locating sources, remote-state parsing, manifest and drift) lives in `lib/capistrano/hgpacker/*.rb` so it can be specced without SSH. Keep the rake files thin.
-- `hgpacker/servers.rb` + `hgpacker_servers` (top of `tasks/hgpacker.rake`) — stage-file helper turning the deploy workflow's `DEPLOY_HOSTS`/`DEPLOY_ROLES` (from the instance `Roles` tag, roles joined with `+`) into `server` calls.
+- `hgpacker/servers.rb` + `hgpacker_servers` (top of `tasks/hgpacker.rake`) — stage-file helper that looks up EC2 instances with the `aws` CLI and turns each one's `Roles` tag (roles joined with `+`) into a `server` call. `DEPLOY_HOSTS` (instance ids, from the deploy workflow) selects them, with the id as host; otherwise it discovers by Name or Application/Environment tags, with host = Name + `host_suffix` (the developer's ssh alias). `DEPLOY_ROLES` is not read. Cap specs put `spec/support/fake_aws/aws` on `PATH`.
 - `tasks/hgpacker.rake` — defaults, `hgpacker:setup` (`required_packages` + `host_files`, hooked after `deploy:check`), `hgpacker:check`.
 - `tasks/services.rake` — `hgpacker:restart`, hooked via `deploy:restart` after `deploy:publishing`.
 - `tasks/resque.rake` — `hgpacker:resque:check_stale`, hooked `before :deploy`, and `hgpacker:resque:start`, hooked `after "deploy:failed"`.

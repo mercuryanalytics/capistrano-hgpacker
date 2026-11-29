@@ -1,32 +1,79 @@
 # frozen_string_literal: true
 
+require "json"
+require "open3"
+
 module Capistrano
   module Hgpacker
-    # Turns the deploy workflow's host selection into Capistrano servers.
-    #
-    # The workflow exports DEPLOY_HOSTS (comma-separated instance ids) and DEPLOY_ROLES
-    # (`id=role+role,id=role`), the latter built from each instance's `Roles` tag. Tag
-    # values cannot contain commas, so roles within a host are joined with `+`.
+    # Roles come from each instance's `Roles` tag, joined with `+` because tag values
+    # cannot contain commas.
     module Servers
+      Instance = Struct.new(:id, :name, :roles)
+
+      DEFAULT_ROLES = %w[web app db].freeze
+
       module_function
 
-      # => [[host, [role, ...]], ...]. A host without a Roles entry gets `default_roles`;
-      # with no default it is an error, so an untagged box can't silently get the wrong
-      # commands. Instance ids in DEPLOY_ROLES that aren't in DEPLOY_HOSTS are ignored.
-      def parse(hosts, roles, default_roles: nil)
-        hosts = split(hosts)
-        raise ArgumentError, "DEPLOY_HOSTS is empty: deploys come from the deploy workflow" if hosts.empty?
+      # An untagged instance with no default roles is an error, so it can't silently get
+      # the wrong commands.
+      def resolve(hosts:, application:, stage:, names: nil, default_roles: DEFAULT_ROLES, host_suffix: nil, aws: method(:describe))
+        ids = split(hosts)
+        if ids.empty?
+          instances = discover(aws, application, stage, Array(names))
+          pairs = instances.map {|i| ["#{require_name(i)}#{host_suffix}", i] }.sort_by(&:first)
+        else
+          found = aws.call(["--instance-ids", *ids]).to_h {|i| [i.id, i] }
+          missing = ids - found.keys
+          raise ArgumentError, "#{missing.join(', ')} not found in EC2" unless missing.empty?
 
-        by_host = split(roles).to_h do |pair|
-          id, list = pair.split("=", 2)
-          [id.strip, list.to_s.split("+").map(&:strip).reject(&:empty?)]
+          pairs = ids.map {|id| [id, found.fetch(id)] }
         end
 
-        hosts.map do |host|
-          list = by_host.fetch(host, []).then {|r| r.empty? ? Array(default_roles).map(&:to_s) : r }
-          raise ArgumentError, "#{host} has no Roles tag, so its Capistrano roles are unknown" if list.empty?
+        pairs.map do |host, instance|
+          roles = instance.roles.empty? ? Array(default_roles).map(&:to_s) : instance.roles
+          raise ArgumentError, "#{host} has no Roles tag, so its Capistrano roles are unknown" if roles.empty?
 
-          [host, list.map(&:to_sym)]
+          [host, roles.map(&:to_sym)]
+        end
+      end
+
+      def discover(aws, application, stage, names)
+        filters = ["Name=instance-state-name,Values=running"]
+        filters += names.empty? ? ["Name=tag:Application,Values=#{application}", "Name=tag:Environment,Values=#{stage}"] : ["Name=tag:Name,Values=#{names.join(',')}"]
+        instances = aws.call(["--filters", *filters])
+        what = names.empty? ? "tagged Application=#{application}, Environment=#{stage}" : "named #{names.join(', ')}"
+        raise ArgumentError, "no running instances #{what}" if instances.empty?
+
+        missing = names - instances.map(&:name)
+        raise ArgumentError, "no running instance named #{missing.join(', ')}" unless missing.empty?
+
+        instances
+      end
+
+      # Tags are free text and the Name becomes an ssh host.
+      HOSTNAME = %r{\A[A-Za-z0-9][A-Za-z0-9._-]*\z}
+
+      def require_name(instance)
+        name = instance.name.to_s
+        raise ArgumentError, "#{instance.id} has no Name tag, so there is nothing to ssh to" if name.empty?
+        raise ArgumentError, "#{instance.id} has a Name tag that isn't a plain hostname: #{name.inspect}" unless HOSTNAME.match?(name)
+
+        name
+      end
+
+      def describe(args)
+        out, err, status = Open3.capture3("aws", "ec2", "describe-instances", *args, "--output", "json")
+        raise ArgumentError, "aws ec2 describe-instances failed: #{err.strip}" unless status.success?
+
+        parse_instances(out)
+      rescue Errno::ENOENT
+        raise ArgumentError, "the aws CLI is required to look up instances (install it and sign in, or set DEPLOY_HOSTS)"
+      end
+
+      def parse_instances(json)
+        JSON.parse(json).fetch("Reservations", []).flat_map {|r| r.fetch("Instances", []) }.map do |i|
+          tags = i.fetch("Tags", []).to_h {|t| [t["Key"], t["Value"]] }
+          Instance.new(i.fetch("InstanceId"), tags["Name"], tags.fetch("Roles", "").split("+").map(&:strip).reject(&:empty?))
         end
       end
 

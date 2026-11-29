@@ -3,12 +3,12 @@
 require "securerandom"
 require "stringio"
 
-# Declares the deploy workflow's hosts as servers, with the roles from each instance's
-# Roles tag (DEPLOY_HOSTS / DEPLOY_ROLES). Call it from a stage file; server options
-# (user:, etc.) pass through. A host with no tag gets `default_roles`, or fails the
-# deploy when there is none.
-def hgpacker_servers(default_roles: nil, **options)
-  Capistrano::Hgpacker::Servers.parse(ENV.fetch("DEPLOY_HOSTS", nil), ENV.fetch("DEPLOY_ROLES", nil), default_roles: default_roles).each do |host, roles|
+# Declares EC2 instances as servers, with roles from their `Roles` tags (see README).
+def hgpacker_servers(default_roles: Capistrano::Hgpacker::Servers::DEFAULT_ROLES, names: nil, host_suffix: nil, **options)
+  Capistrano::Hgpacker::Servers.resolve(
+    hosts: ENV.fetch("DEPLOY_HOSTS", nil), application: fetch(:application), stage: fetch(:stage),
+    names: names, default_roles: default_roles, host_suffix: host_suffix
+  ).each do |host, roles|
     server host, roles: roles, **options
   end
 end

@@ -1,26 +1,103 @@
 # frozen_string_literal: true
 
 RSpec.describe Capistrano::Hgpacker::Servers do
-  describe ".parse" do
-    it "reads each host's roles from DEPLOY_ROLES, split on +" do
-      expect(described_class.parse("i-a,i-b", "i-a=web+app+db,i-b=app")).to eq([["i-a", %i[web app db]], ["i-b", [:app]]])
+  def instance(id, name, roles = "")
+    described_class::Instance.new(id, name, roles.split("+"))
+  end
+
+  let(:calls) { [] }
+  let(:found) { [] }
+  let(:aws) { ->(args) { calls << args && found } }
+
+  def resolve(hosts: nil, **options)
+    described_class.resolve(hosts: hosts, application: "talaria", stage: "production", aws: aws, **options)
+  end
+
+  describe ".resolve with DEPLOY_HOSTS" do
+    it "looks the ids up and uses each instance's Roles tag, with the id as the host" do
+      found.push(instance("i-b", "aws1-next", "app"), instance("i-a", "aws0-next", "web+app+db"))
+      expect(resolve(hosts: "i-a,i-b")).to eq([["i-a", %i[web app db]], ["i-b", [:app]]])
+      expect(calls).to eq([["--instance-ids", "i-a", "i-b"]])
     end
 
-    it "gives a host without a tag the default roles" do
-      expect(described_class.parse("i-a,i-b", "i-a=app", default_roles: %w[web app])).to eq([["i-a", [:app]], ["i-b", %i[web app]]])
+    it "ignores host_suffix" do
+      found.push(instance("i-a", "aws0-next", "app"))
+      expect(resolve(hosts: "i-a", host_suffix: ".us-east-1")).to eq([["i-a", [:app]]])
     end
 
-    it "fails for an untagged host when there is no default" do
-      expect { described_class.parse("i-a,i-b", "i-a=app") }.to raise_error(ArgumentError, %r{i-b has no Roles tag})
+    it "gives an untagged instance web, app and db" do
+      found.push(instance("i-a", "x"))
+      expect(resolve(hosts: "i-a")).to eq([["i-a", %i[web app db]]])
     end
 
-    it "ignores roles for hosts that aren't being deployed and tolerates spacing" do
-      expect(described_class.parse(" i-a , ", "i-z=web, i-a = app ")).to eq([["i-a", [:app]]])
+    it "gives an untagged instance the stage's default_roles instead" do
+      found.push(instance("i-a", "x"))
+      expect(resolve(hosts: "i-a", default_roles: %w[web app])).to eq([["i-a", %i[web app]]])
     end
 
-    it "fails when no hosts were selected" do
-      expect { described_class.parse("", "i-a=app") }.to raise_error(ArgumentError, %r{DEPLOY_HOSTS is empty})
-      expect { described_class.parse(nil, nil) }.to raise_error(ArgumentError, %r{DEPLOY_HOSTS is empty})
+    it "fails for an untagged instance when the default is empty" do
+      found.push(instance("i-a", "x"))
+      expect { resolve(hosts: "i-a", default_roles: []) }.to raise_error(ArgumentError, %r{i-a has no Roles tag})
+    end
+
+    it "fails when an id isn't returned" do
+      found.push(instance("i-a", "x", "app"))
+      expect { resolve(hosts: "i-a, i-z") }.to raise_error(ArgumentError, %r{i-z not found})
+    end
+  end
+
+  describe ".resolve without DEPLOY_HOSTS" do
+    it "finds running instances by Application and Environment, host being Name plus suffix, sorted" do
+      found.push(instance("i-b", "aws1-next", "web+app"), instance("i-a", "aws0-next", "app"))
+      expect(resolve(host_suffix: ".us-east-1")).to eq([["aws0-next.us-east-1", [:app]], ["aws1-next.us-east-1", %i[web app]]])
+      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=running", "Name=tag:Application,Values=talaria", "Name=tag:Environment,Values=production"]])
+    end
+
+    it "finds instances by Name tag when names are given" do
+      found.push(instance("i-a", "aws0", "app"))
+      expect(resolve(names: %w[aws0])).to eq([["aws0", [:app]]])
+      expect(calls).to eq([["--filters", "Name=instance-state-name,Values=running", "Name=tag:Name,Values=aws0"]])
+    end
+
+    it "fails when nothing is found" do
+      expect { resolve }.to raise_error(ArgumentError, %r{no running instances tagged Application=talaria, Environment=production})
+    end
+
+    it "fails when a requested name isn't running" do
+      found.push(instance("i-a", "aws0", "app"))
+      expect { resolve(names: %w[aws0 aws1]) }.to raise_error(ArgumentError, %r{no running instance named aws1})
+    end
+
+    it "fails for an instance with no Name tag" do
+      found.push(instance("i-a", nil, "app"))
+      expect { resolve }.to raise_error(ArgumentError, %r{i-a has no Name tag})
+    end
+
+    it "gives an untagged instance web, app and db" do
+      found.push(instance("i-a", "aws0"))
+      expect(resolve).to eq([["aws0", %i[web app db]]])
+    end
+
+    it "fails for a Name tag that isn't a plain hostname" do
+      ["-oProxyCommand=x", "a b", "a;b", "a/b"].each do |name|
+        found.replace([instance("i-a", name, "app")])
+        expect { resolve }.to raise_error(ArgumentError, %r{isn't a plain hostname})
+      end
+    end
+
+    it "fails for an untagged instance when the default is empty" do
+      found.push(instance("i-a", "aws0"))
+      expect { resolve(default_roles: []) }.to raise_error(ArgumentError, %r{aws0 has no Roles tag})
+    end
+  end
+
+  describe ".parse_instances" do
+    it "reads id, Name and Roles from describe-instances output" do
+      json = { "Reservations" => [{ "Instances" => [
+        { "InstanceId" => "i-a", "Tags" => [{ "Key" => "Name", "Value" => "aws0" }, { "Key" => "Roles", "Value" => "web+app" }] },
+        { "InstanceId" => "i-b" }
+      ] }] }.to_json
+      expect(described_class.parse_instances(json)).to eq([described_class::Instance.new("i-a", "aws0", %w[web app]), described_class::Instance.new("i-b", nil, [])])
     end
   end
 end

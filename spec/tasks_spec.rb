@@ -117,17 +117,36 @@ RSpec.describe "hgpacker tasks", type: :task do
   end
 
   describe "hgpacker_servers" do
-    it "gives each deploy host the roles from its tag, so only :web hosts restart passenger" do
-      env = { "DEPLOY_HOSTS" => "i-web,i-app", "DEPLOY_ROLES" => "i-web=web+app,i-app=app" }
+    def instances(*specs)
+      { "Reservations" => [{ "Instances" => specs.map do |id, name, roles|
+        tags = [{ "Key" => "Name", "Value" => name }]
+        tags << { "Key" => "Roles", "Value" => roles } if roles
+        { "InstanceId" => id, "Tags" => tags }
+      end }] }.to_json
+    end
+
+    it "gives each deploy host the roles from its own tag, so only :web hosts restart passenger" do
+      env = { "DEPLOY_HOSTS" => "i-web,i-app", "FAKE_AWS_JSON" => instances(["i-web", "w", "web+app"], %w[i-app a app]) }
       expect(Cap.run("tagged", "hgpacker:restart", env: env).commands.keys).to eq(["i-web"])
     end
 
     it "gives an untagged host the stage's default roles" do
-      expect(Cap.run("tagged", "hgpacker:restart", env: { "DEPLOY_HOSTS" => "i-x" }).commands.keys).to eq(["i-x"])
+      env = { "DEPLOY_HOSTS" => "i-x", "FAKE_AWS_JSON" => instances(%w[i-x x]) }
+      expect(Cap.run("tagged", "hgpacker:restart", env: env).commands.keys).to eq(["i-x"])
     end
 
-    it "fails the deploy when DEPLOY_HOSTS is empty" do
-      expect { Cap.run("tagged", "hgpacker:restart") }.to raise_error(%r{DEPLOY_HOSTS is empty})
+    it "ignores DEPLOY_ROLES" do
+      env = { "DEPLOY_HOSTS" => "i-a", "DEPLOY_ROLES" => "i-a=resque", "FAKE_AWS_JSON" => instances(%w[i-a a web]) }
+      expect(Cap.run("tagged", "hgpacker:restart", env: env).commands.keys).to eq(["i-a"])
+    end
+
+    it "discovers the running instances, by Name tag plus the suffix, when DEPLOY_HOSTS is unset" do
+      env = { "FAKE_AWS_JSON" => instances(["i-1", "aws1-next", "web+app+db"], %w[i-2 aws0-next app]) }
+      expect(Cap.run("tagged", "hgpacker:restart", env: env).commands.keys).to eq(["aws1-next.us-east-1"])
+    end
+
+    it "fails the deploy when discovery finds nothing" do
+      expect { Cap.run("tagged", "hgpacker:restart", env: { "FAKE_AWS_JSON" => instances }) }.to raise_error(%r{no running instances tagged Application=talaria, Environment=tagged})
     end
   end
 end
