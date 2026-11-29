@@ -3,14 +3,7 @@
 require "securerandom"
 require "stringio"
 
-# Declares the deploy's hosts as servers, with roles from each instance's `Roles` tag.
-# Call it from a stage file; server options (user:, etc.) pass through.
-#
-# With DEPLOY_HOSTS set (instance ids, from the deploy workflow) those instances are used.
-# Otherwise running instances are looked up by `names:` (Name tags) or, with no names,
-# by the Application and Environment tags (the app and the stage). There the host is the
-# Name tag plus `host_suffix` (e.g. ".us-east-1"), matching your ssh alias. An instance
-# with no Roles tag gets `default_roles` (web, app and db unless you say otherwise).
+# Declares EC2 instances as servers, with roles from their `Roles` tags (see README).
 def hgpacker_servers(default_roles: Capistrano::Hgpacker::Servers::DEFAULT_ROLES, names: nil, host_suffix: nil, **options)
   Capistrano::Hgpacker::Servers.resolve(
     hosts: ENV.fetch("DEPLOY_HOSTS", nil), application: fetch(:application), stage: fetch(:stage),
