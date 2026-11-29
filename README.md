@@ -18,7 +18,7 @@ Requires Capistrano 3 and Ruby 3.1+ on the machine running `cap`.
 ```ruby
 # Gemfile
 group :development do
-  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.11.0", require: false
+  gem "capistrano-hgpacker", github: "mercuryanalytics/capistrano-hgpacker", tag: "v0.12.0", require: false
 end
 ```
 
@@ -58,21 +58,34 @@ Give the `resque` role only to hosts that should run workers.
 
 ### Servers from the deploy workflow
 
-Hosts deployed through hg-terraform's deploy workflow are EC2 instances selected
-by tag. The workflow exports `DEPLOY_HOSTS` (instance ids, comma-separated) and
-`DEPLOY_ROLES` (`i-abc=web+app+db,i-def=app`), built from each instance's `Roles`
-tag. Tag values cannot contain commas, so roles within a host are joined with `+`.
-`hgpacker_servers` turns that into Capistrano servers:
+Hosts are EC2 instances, and their Capistrano roles come from each instance's `Roles`
+tag (role names joined with `+`, e.g. `web+app+db`; tag values cannot contain commas).
+`hgpacker_servers` looks the tags up and declares the servers:
 
 ```ruby
 # config/deploy/production.rb
-hgpacker_servers user: "deployer"
+hgpacker_servers host_suffix: ".us-east-1", user: "deployer"
 ```
 
-A host with no `Roles` tag fails the deploy, since its roles are unknown. A stage
-whose hosts predate the tag can pass `default_roles: %w[web app db]`, which any
-untagged host gets. Server options such as `user:` pass through. It fails when
-`DEPLOY_HOSTS` is empty, so a stage using it can only be deployed by the workflow.
+It picks the instances one of two ways, and reads tags the same way in both:
+
+- **`DEPLOY_HOSTS` set** (instance ids, comma-separated; what hg-terraform's deploy
+  workflow exports): those instances, with the instance id as the host. `DEPLOY_ROLES`
+  is no longer read.
+- **Otherwise** (a developer running `cap production deploy`): running instances tagged
+  `Application=<:application>` and `Environment=<stage>`, or those whose `Name` tag is in
+  `names: %w[aws0 aws1]`. The host is the `Name` tag plus `host_suffix`, so it matches
+  your `~/.ssh/config` alias (`aws0-next` becomes `aws0-next.us-east-1`).
+
+Lookups run the `aws` CLI, so a laptop needs it installed and signed in (SSO). It fails
+if no instance is found, a named instance isn't running, an instance has no `Name` tag
+(laptop path), or an instance has no `Roles` tag and `default_roles` is empty.
+
+An instance with no `Roles` tag gets `web`, `app` and `db`, Capistrano's base roles,
+which suits a single box that runs everything. Roles from other gems or the app
+(`resque`, `cron`, ...) are never defaulted: put them on the `Roles` tag, or a stage can
+pass `default_roles: %w[web app db resque]`. `default_roles: []` makes the tag mandatory.
+Server options such as `user:` pass through.
 
 Because the roles live on the instance, changing what a box does (say, adding
 `resque`) is a tag change followed by a deploy, not an app commit.

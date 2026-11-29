@@ -5,10 +5,11 @@ require "open3"
 # Runs `cap --dry-run` against spec/fixtures/app in a subprocess, so each run gets a
 # fresh Rake application. Dry-run swaps SSH for SSHKit's printer backend: commands
 # are logged rather than executed, and every `capture` returns "" (no file, package,
-# manifest, or stale master on any host).
+# manifest, or stale master on any host). `aws` is a fake that prints $FAKE_AWS_JSON.
 module Cap
   APP = File.expand_path("../fixtures/app", __dir__)
   GEMFILE = File.expand_path("../../Gemfile", __dir__)
+  FAKE_AWS = File.expand_path("fake_aws", __dir__)
   RUNS = {} # rubocop:disable Style/MutableConstant -- memo shared across examples
 
   Result = Struct.new(:output) do
@@ -30,7 +31,7 @@ module Cap
 
   def self.run(*args, env: {})
     RUNS[[env, *args]] ||= begin
-      output, status = Open3.capture2e({ "BUNDLE_GEMFILE" => GEMFILE }.merge(env), "bundle", "exec", "cap", *args, "--dry-run", chdir: APP)
+      output, status = Open3.capture2e({ "BUNDLE_GEMFILE" => GEMFILE, "PATH" => "#{FAKE_AWS}:#{ENV.fetch('PATH')}" }.merge(env), "bundle", "exec", "cap", *args, "--dry-run", chdir: APP)
       raise "cap #{args.join(' ')} failed:\n#{output}" unless status.success?
 
       Result.new(output.gsub(%r{\e\[[0-9;]*m}, ""))

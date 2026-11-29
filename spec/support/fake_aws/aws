@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for the aws CLI in the cap subprocess specs: prints the describe-instances
+# JSON in $FAKE_AWS_JSON and ignores its arguments.
+[ -n "$FAKE_AWS_JSON" ] || { echo "FAKE_AWS_JSON not set" >&2; exit 1; }
+printf '%s' "$FAKE_AWS_JSON"
