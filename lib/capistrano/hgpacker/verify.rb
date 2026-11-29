@@ -22,8 +22,6 @@ module Capistrano
           @lock = Mutex.new
         end
 
-        # Runs the block, recording a pass unless it returns false or nil, raises, or
-        # outlasts `timeout`. A String it returns becomes the detail.
         def check(name, host:, role: "all", timeout: 30, skip: [], &block)
           return if skip.include?(name)
 
@@ -67,14 +65,11 @@ module Capistrano
         end
       end
 
+      # Shared by every host: Capistrano runs each host's block in its own backend object.
+      RECORDER = Recorder.new
+
       module_function
 
-      # The one Recorder for the run: Capistrano runs each host's block in its own
-      # backend object, so instance state would not be shared. Call it before `on`.
-      def recorder = (@recorder ||= Recorder.new)
-
-      # Results the in-app script (files/verify_app.rb) printed, as hashes; nil if the
-      # output has no results line.
       def parse_app_output(output)
         line = output.to_s.lines.reverse.find {|l| l.start_with?(MARKER) } or return nil
         JSON.parse(line.delete_prefix(MARKER))
@@ -87,13 +82,11 @@ module Capistrano
         tail.empty? ? "no output from the in-app script" : "no results from the in-app script: #{tail[0, 300]}"
       end
 
-      # Units the host's roles call for, and units for roles it lacks: [[unit, role], ...] each.
       def partition_units(services, host_roles)
         present, absent = services.partition {|_unit, spec| Settings.applies_to?(spec, host_roles) }
         [present, absent].map {|pairs| pairs.map {|unit, spec| [unit, Settings.roles(spec).first.to_s] } }
       end
 
-      # Journal lines at error priority that no ignore pattern matches.
       def journal_errors(journal, ignore)
         journal.each_line.map(&:chomp).reject {|l| l.empty? || l.start_with?("-- ") || ignore.any? {|re| l.match?(re) } }
       end

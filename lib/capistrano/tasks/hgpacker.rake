@@ -28,7 +28,6 @@ namespace :hgpacker do
     Capistrano::Hgpacker::HostFile.parse_remote(sha256sum, stat)
   end
 
-  # [[path, problem], ...] between the configured files for `host`, its manifest, and its files.
   def hgpacker_manifest_problems(files, manifest_path, host)
     mine = files.select {|f| f.for?(host.roles) }
     manifest = Capistrano::Hgpacker::Manifest.parse(capture(:cat, manifest_path, "2>/dev/null", raise_on_non_zero_exit: false))

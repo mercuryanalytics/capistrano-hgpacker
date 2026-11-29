@@ -4,16 +4,10 @@ require "base64"
 require "shellwords"
 
 namespace :hgpacker do
-  def hgpacker_verify_results
-    Capistrano::Hgpacker::Verify.recorder
-  end
-
-  # Records a named pass or fail for the current host and carries on, so one report
-  # shows every result. Call it inside `on`. The block passes unless it returns
-  # false/nil or raises; a String it returns is the detail. A check that outlasts
-  # `timeout` (default `:hgpacker_verify_timeout`) fails.
+  # Call inside `on`. Records a named pass or fail and carries on, because Capistrano
+  # aborts on the first raise and the report should show every result.
   def hgpacker_check(name, role: "all", timeout: fetch(:hgpacker_verify_timeout), &block)
-    hgpacker_verify_results.check(name, host: host, role: role, timeout: timeout, skip: fetch(:hgpacker_verify_skip), &block)
+    Capistrano::Hgpacker::Verify::RECORDER.check(name, host: host, role: role, timeout: timeout, skip: fetch(:hgpacker_verify_skip), &block)
   end
 
   task :verify_defaults do
@@ -36,7 +30,6 @@ namespace :hgpacker do
       services = hgpacker_merged_services
       script = File.read(File.join(Capistrano::Hgpacker::FILES_PATH, "verify_app.rb"))
       deployer_uid = "1001"
-      hgpacker_verify_results # create the recorder before the hosts' threads race to
 
       on release_roles(:all) do |host|
         roles = host.roles.to_a.map(&:to_s)
@@ -102,7 +95,7 @@ namespace :hgpacker do
           entries = Capistrano::Hgpacker::Verify.parse_app_output(output) or raise Capistrano::Hgpacker::Verify.app_failure_detail(output)
 
           entries.each do |e|
-            hgpacker_verify_results.add(Capistrano::Hgpacker::Verify::Result.new(e["name"], host.to_s, e["role"], e["status"], e["detail"], e["duration"]))
+            Capistrano::Hgpacker::Verify::RECORDER.add(Capistrano::Hgpacker::Verify::Result.new(e["name"], host.to_s, e["role"], e["status"], e["detail"], e["duration"]))
           end
           "#{entries.size} check(s)"
         end
@@ -111,7 +104,7 @@ namespace :hgpacker do
 
     desc "Print the recorded results as JSON and a summary; exit 1 if any check failed"
     task :report do
-      results = hgpacker_verify_results
+      results = Capistrano::Hgpacker::Verify::RECORDER
       json = results.to_json
       File.write(fetch(:hgpacker_verify_report_path), json) if fetch(:hgpacker_verify_report_path)
       $stdout.puts json, "", results.summary

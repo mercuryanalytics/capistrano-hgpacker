@@ -3,8 +3,6 @@
 require "open3"
 require "socket"
 
-# Runs files/verify_app.rb under plain ruby with stand-ins for the app's constants,
-# the way `bin/rails runner -` would define the real ones.
 RSpec.describe "verify_app.rb", type: :task do
   let(:script) { File.join(Capistrano::Hgpacker::FILES_PATH, "verify_app.rb") }
   let(:active_record) do
