@@ -152,15 +152,14 @@ RSpec.describe "hgpacker tasks", type: :task do
     end
   end
 
-  describe "hgpacker:verify" do
+  describe "hgpacker:verify", :aggregate_failures do
     let(:report) { File.join(Dir.mktmpdir, "report.json") }
     let(:run) { Cap.run("production", "hgpacker:verify", "--trace", env: { "HGPACKER_VERIFY_REPORT" => report, "LOG_LEVEL" => "debug" }, allow_failure: true) }
     let(:results) { run && JSON.parse(File.read(report)) }
 
     it "runs the checks, then an app's hooked checks, then the report" do
-      tasks = run.executed_tasks
-      expect(tasks.index("hgpacker:verify:checks")).to be < tasks.index("app:verify_extra")
-      expect(tasks.index("app:verify_extra")).to be < tasks.index("hgpacker:verify:report")
+      order = %w[hgpacker:verify:checks app:verify_extra hgpacker:verify:report]
+      expect(run.executed_tasks & order).to eq(order)
     end
 
     it "does not run deploy:check or setup, so it cannot rewrite the manifest" do
@@ -186,6 +185,7 @@ RSpec.describe "hgpacker tasks", type: :task do
 
     it "runs the in-app script in the release with the host's roles, and no deploy-time secrets" do
       command = run.commands["aws1"].find {|c| c.include?("rails runner") }
+      expect(command).to start_with("cd /var/www/talaria/current && ")
       expect(command).to include("base64 -d", "HGPACKER_ROLES=web+app+db", "RAILS_ENV=production", "bin/rails runner -")
     end
 

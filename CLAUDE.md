@@ -17,9 +17,10 @@ gem build capistrano-hgpacker.gemspec
 
 `spec.files` comes from `git ls-files`, so new files (including `files/`) must be committed (or at least staged) before they ship in a built gem.
 
-Specs come in three layers:
+Specs come in four layers:
 - `spec/capistrano/hgpacker/` — the plain-Ruby helpers.
 - `spec/tasks_spec.rb` — runs `cap --dry-run` in a subprocess against `spec/fixtures/app` (stages `production`, every setting used; `plain`, nothing set; `poolless`, a resque host with the pool service removed) via `spec/support/cap.rb`, and asserts on hook order and the commands each host gets. Dry-run `capture` returns "", so every host looks empty: the "already current, skip" paths can only be tested in the helper specs.
+- `spec/verify_app_spec.rb` — runs `files/verify_app.rb` under `ruby -e` with a prelude that fakes ActiveRecord, Redis and Resque, and parses the output with `Verify.parse_app_output`.
 - `spec/resque_pool_app_spec.rb` — runs `files/resque-pool-app` under bash with a temp `APPS_ROOT` and a fake `ps` on `PATH`.
 
 Nothing tests the systemd unit files themselves; `systemd-analyze verify` needs Linux.

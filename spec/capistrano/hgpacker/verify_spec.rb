@@ -1,36 +1,36 @@
 # frozen_string_literal: true
 
-RSpec.describe Capistrano::Hgpacker::Verify do
+RSpec.describe Capistrano::Hgpacker::Verify, :aggregate_failures do
   describe Capistrano::Hgpacker::Verify::Recorder do
     subject(:recorder) { described_class.new }
 
-    def record(name = "c", **options, &block) = recorder.check(name, host: "aws0", **options, &block)
+    let(:host) { "aws0" }
 
     it "records a pass, with a String result as the detail" do
-      record("units") { "all active" }
-      expect(recorder.results.first.to_h).to include("name" => "units", "host" => "aws0", "status" => "pass", "detail" => "all active")
+      recorder.check("units", host: host) { "all active" }
+      expect(JSON.parse(recorder.to_json).first).to include("name" => "units", "host" => "aws0", "status" => "pass", "detail" => "all active")
     end
 
     it "records a false or nil result as a failure" do
-      record("a") { false }
-      record("b") { nil }
+      recorder.check("a", host: host) { false }
+      recorder.check("b", host: host) { nil }
       expect(recorder.results.map(&:status)).to eq(%w[fail fail])
     end
 
     it "records a raise as a failure and carries on" do
-      record("boom") { raise ArgumentError, "bad\nsecond line" }
-      record("after") { true }
+      recorder.check("boom", host: host) { raise ArgumentError, "bad\nsecond line" }
+      recorder.check("after", host: host) { true }
       expect(recorder.results.map(&:status)).to eq(%w[fail pass])
       expect(recorder.results.first.detail).to eq("ArgumentError: bad")
     end
 
     it "fails a check that outlasts its timeout" do
-      record("hang", timeout: 0.05) { sleep 2 }
+      recorder.check("hang", host: host, timeout: 0.05) { sleep 2 }
       expect(recorder.results.first).to have_attributes(status: "fail", detail: "timed out after 0.05s")
     end
 
     it "skips checks named in skip" do
-      record("noisy", skip: ["noisy"]) { false }
+      recorder.check("noisy", host: host, skip: ["noisy"]) { false }
       expect(recorder.results).to be_empty
     end
 
@@ -40,8 +40,8 @@ RSpec.describe Capistrano::Hgpacker::Verify do
     end
 
     it "reports failures, JSON, and a summary" do
-      record("ok") { true }
-      record("bad") { raise "nope" }
+      recorder.check("ok", host: host) { true }
+      recorder.check("bad", host: host) { raise "nope" }
       expect(recorder).to be_failed
       expect(JSON.parse(recorder.to_json).map {|r| r["status"] }).to eq(%w[pass fail])
       expect(recorder.summary).to include("FAIL bad - RuntimeError: nope", "1/2 checks passed")
@@ -64,6 +64,15 @@ RSpec.describe Capistrano::Hgpacker::Verify do
     it "explains a missing results line from the output's tail" do
       expect(described_class.app_failure_detail("a\nb\nc\nd\n")).to eq("no results from the in-app script: b c d")
       expect(described_class.app_failure_detail("")).to eq("no output from the in-app script")
+    end
+  end
+
+  describe ".in_app_command" do
+    subject(:command) { described_class.in_app_command("puts 1", env: { "A" => "b c" }, release_path: Pathname.new("/var/www/my app/current"), timeout: 60) }
+
+    it "changes into the release, then pipes the script to rails runner with the env" do
+      expect(command).to start_with("cd /var/www/my\\ app/current && echo ")
+      expect(command).to end_with("| base64 -d | A=b\\ c timeout 60 bin/rails runner - 2>&1")
     end
   end
 

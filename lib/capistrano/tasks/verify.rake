@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-require "base64"
-require "shellwords"
-
 namespace :hgpacker do
   # Call inside `on`. Records a named pass or fail and carries on, because Capistrano
   # aborts on the first raise and the report should show every result.
@@ -29,15 +26,19 @@ namespace :hgpacker do
       files = hgpacker_host_files
       services = hgpacker_merged_services
       script = File.read(File.join(Capistrano::Hgpacker::FILES_PATH, "verify_app.rb"))
-      deployer_uid = "1001"
+      deployer_uid = (fetch(:hgpacker_user_memory) || {}).fetch(:uid, 1001).to_s
+      skip = fetch(:hgpacker_verify_skip)
 
       on release_roles(:all) do |host|
         roles = host.roles.to_a.map(&:to_s)
-        next unless hgpacker_check("reachable") { execute(:echo, "ok") || true }&.passed?
+        reachable = hgpacker_check("reachable") do
+          execute(:echo, "ok")
+          true
+        end
+        next if reachable && !reachable.passed?
 
-        deployed = nil
+        deployed = capture(:cat, current_path.join("REVISION"), raise_on_non_zero_exit: false).strip
         hgpacker_check("checkout matches the deployed release") do
-          deployed = capture(:cat, current_path.join("REVISION"), raise_on_non_zero_exit: false).strip
           raise "this checkout is #{revision[0, 8].inspect}, the release is #{deployed[0, 8].inspect}; run verify from a checkout of the deployed ref" if revision.empty? || revision != deployed
 
           deployed[0, 8]
@@ -69,7 +70,7 @@ namespace :hgpacker do
         end
 
         hgpacker_check("manifest matches") do
-          raise "skipped: checkout is not the deployed ref" unless !revision.empty? && revision == deployed
+          raise "skipped: checkout is not the deployed ref" if revision.empty? || revision != deployed
 
           problems = hgpacker_manifest_problems(files, fetch(:hgpacker_manifest_path), host)
           raise problems.map {|path, problem| "#{path}: #{problem}" }.join("; ") if problems.any?
@@ -78,6 +79,8 @@ namespace :hgpacker do
         end
 
         hgpacker_check("no errors in the journal since boot") do
+          next "no units for this host's roles" if present.empty?
+
           args = present.flat_map {|unit, _role| ["-u", unit] }
           journal = capture(:sudo, :journalctl, "-b", "-p", "err", "--no-pager", "-q", *args, raise_on_non_zero_exit: false)
           errors = Capistrano::Hgpacker::Verify.journal_errors(journal, fetch(:hgpacker_verify_journal_ignore))
@@ -89,11 +92,13 @@ namespace :hgpacker do
         limit = fetch(:hgpacker_verify_timeout)
         output = nil
         hgpacker_check("in-app checks ran", timeout: limit * 3) do
-          env = { "RAILS_ENV" => fetch(:rails_env, fetch(:stage)), "HGPACKER_ROLES" => roles.join("+"), "HGPACKER_REDIS" => fetch(:hgpacker_verify_redis).to_s, "HGPACKER_TIMEOUT" => limit.to_s }
-          command = "echo #{Base64.strict_encode64(script)} | base64 -d | #{env.map {|k, v| "#{k}=#{v.to_s.shellescape}" }.join(' ')} timeout #{limit * 2} bin/rails runner - 2>&1"
-          within(current_path) { output = capture(command, raise_on_non_zero_exit: false) }
-          entries = Capistrano::Hgpacker::Verify.parse_app_output(output) or raise Capistrano::Hgpacker::Verify.app_failure_detail(output)
+          env = { "RAILS_ENV" => fetch(:rails_env, fetch(:stage)), "HGPACKER_ROLES" => roles.join("+"), "HGPACKER_REDIS" => fetch(:hgpacker_verify_redis).to_s, "HGPACKER_TIMEOUT" => limit.to_s, "HGPACKER_MARKER" => Capistrano::Hgpacker::Verify::MARKER }
+          command = Capistrano::Hgpacker::Verify.in_app_command(script, env: env, release_path: current_path, timeout: limit * 2)
+          output = capture(command, raise_on_non_zero_exit: false)
+          entries = Capistrano::Hgpacker::Verify.parse_app_output(output)
+          raise Capistrano::Hgpacker::Verify.app_failure_detail(output) unless entries
 
+          entries.reject! {|e| skip.include?(e["name"]) }
           entries.each do |e|
             Capistrano::Hgpacker::Verify::RECORDER.add(Capistrano::Hgpacker::Verify::Result.new(e["name"], host.to_s, e["role"], e["status"], e["detail"], e["duration"]))
           end

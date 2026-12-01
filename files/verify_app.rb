@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-# The in-app half of `hgpacker:verify`. Capistrano pipes this to `bin/rails runner -`
-# in the release; the gem is in the app's development group, so the app never loads it.
-# Reads HGPACKER_ROLES (joined with "+") and HGPACKER_REDIS (a Ruby expression for an
-# object that answers `ping`). Prints one line, HGPACKER_VERIFY_RESULTS followed by a
-# JSON array of { name, role, status, detail, duration }.
+# The in-app half of `hgpacker:verify`, piped to `bin/rails runner -` in the release.
+# Reads HGPACKER_ROLES (joined with "+"), HGPACKER_REDIS (a Ruby expression for an object
+# that answers `ping`), HGPACKER_TIMEOUT (seconds per check, default 20) and HGPACKER_MARKER.
+# Prints one line, the marker followed by a JSON array of { name, role, status, detail, duration }.
 require "json"
 require "socket"
 require "timeout"
@@ -57,5 +56,5 @@ begin
     end
   end
 ensure
-  puts "HGPACKER_VERIFY_RESULTS #{JSON.generate(hgpacker_results)}"
+  puts ENV.fetch("HGPACKER_MARKER") + JSON.generate(hgpacker_results)
 end

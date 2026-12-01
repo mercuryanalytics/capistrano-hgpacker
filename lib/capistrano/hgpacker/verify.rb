@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require "base64"
 require "json"
+require "shellwords"
 require "timeout"
 
 module Capistrano
@@ -12,7 +14,6 @@ module Capistrano
 
       Result = Struct.new(:name, :host, :role, :status, :detail, :duration) do
         def passed? = status == "pass"
-        def to_h = super.transform_keys(&:to_s)
       end
 
       class Recorder
@@ -71,10 +72,19 @@ module Capistrano
       module_function
 
       def parse_app_output(output)
-        line = output.to_s.lines.reverse.find {|l| l.start_with?(MARKER) } or return nil
+        line = output.to_s.lines.reverse.find {|l| l.start_with?(MARKER) }
+        return unless line
+
         JSON.parse(line.delete_prefix(MARKER))
       rescue JSON::ParserError
         nil
+      end
+
+      # The in-app script as one shell string. SSHKit applies `within` and the env only to
+      # commands without whitespace, so the `cd` and the variables are part of the string.
+      def in_app_command(script, env:, release_path:, timeout:)
+        vars = env.map {|k, v| "#{k}=#{v.to_s.shellescape}" }.join(" ")
+        "cd #{release_path.to_s.shellescape} && echo #{Base64.strict_encode64(script)} | base64 -d | #{vars} timeout #{timeout} bin/rails runner - 2>&1"
       end
 
       def app_failure_detail(output)
