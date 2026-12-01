@@ -5,10 +5,20 @@ require "stringio"
 
 # Declares EC2 instances as servers, with roles from their `Roles` tags (see README).
 def hgpacker_servers(default_roles: Capistrano::Hgpacker::Servers::DEFAULT_ROLES, names: nil, host_suffix: nil, **options)
-  Capistrano::Hgpacker::Servers.resolve(
-    hosts: ENV.fetch("DEPLOY_HOSTS", nil), application: fetch(:application), stage: fetch(:stage),
-    names: names, default_roles: default_roles, host_suffix: host_suffix
-  ).each do |host, roles|
+  Capistrano::Hgpacker::Servers.call = { hosts: ENV.fetch("DEPLOY_HOSTS", nil), names: names, default_roles: default_roles, user: options[:user] }
+  begin
+    servers = Capistrano::Hgpacker::Servers.resolve(
+      hosts: ENV.fetch("DEPLOY_HOSTS", nil), application: fetch(:application), stage: fetch(:stage),
+      names: names, default_roles: default_roles, host_suffix: host_suffix
+    )
+  rescue ArgumentError
+    # hgpacker:doctor reports a failed lookup itself, rather than the stage failing to load.
+    raise unless Rake.application.top_level_tasks.any? {|t| t == "doctor" || t.start_with?("doctor:", "hgpacker:doctor") }
+
+    servers = []
+  end
+  servers.each do |host, roles|
+    Capistrano::Hgpacker::Servers.declared << host
     server host, roles: roles, **options
   end
 end

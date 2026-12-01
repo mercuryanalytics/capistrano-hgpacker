@@ -15,6 +15,14 @@ module Capistrano
 
       DEFAULT_ROLES = %w[web app db].freeze
 
+      # What the stage's hgpacker_servers call asked for, and the hosts it declared, for
+      # hgpacker:doctor. Not Capistrano settings: unknown ones are flagged by `cap doctor`.
+      class << self
+        attr_accessor :call
+
+        def declared = (@declared ||= [])
+      end
+
       module_function
 
       # An untagged instance with no default roles is an error, so it can't silently get
@@ -41,9 +49,7 @@ module Capistrano
       end
 
       def discover(aws, application, stage, names)
-        filters = ["Name=instance-state-name,Values=#{LIVE_STATES.join(',')}"]
-        filters += names.empty? ? ["Name=tag:Application,Values=#{application}", "Name=tag:Environment,Values=#{stage}"] : ["Name=tag:Name,Values=#{names.join(',')}"]
-        instances = aws.call(["--filters", *filters])
+        instances = aws.call(["--filters", *filters(application, stage, names)])
         what = names.empty? ? "tagged Application=#{application}, Environment=#{stage}" : "named #{names.join(', ')}"
         raise ArgumentError, "no instances #{what}" if instances.empty?
 
@@ -54,6 +60,17 @@ module Capistrano
         raise ArgumentError, "no instance named #{missing.join(', ')}" unless missing.empty?
 
         instances
+      end
+
+      def filters(application, stage, names)
+        ["Name=instance-state-name,Values=#{LIVE_STATES.join(',')}"] +
+          (names.empty? ? ["Name=tag:Application,Values=#{application}", "Name=tag:Environment,Values=#{stage}"] : ["Name=tag:Name,Values=#{names.join(',')}"])
+      end
+
+      # The instances `resolve` would choose from, unvalidated, for hgpacker:doctor to inspect.
+      def instances(hosts:, application:, stage:, names: nil, aws: method(:describe))
+        ids = split(hosts)
+        ids.empty? ? aws.call(["--filters", *filters(application, stage, Array(names))]) : aws.call(["--instance-ids", *ids])
       end
 
       # Tags are free text and the Name becomes an ssh host.
