@@ -17,9 +17,10 @@ gem build capistrano-hgpacker.gemspec
 
 `spec.files` comes from `git ls-files`, so new files (including `files/`) must be committed (or at least staged) before they ship in a built gem.
 
-Specs come in three layers:
+Specs come in four layers:
 - `spec/capistrano/hgpacker/` — the plain-Ruby helpers.
 - `spec/tasks_spec.rb` — runs `cap --dry-run` in a subprocess against `spec/fixtures/app` (stages `production`, every setting used; `plain`, nothing set; `poolless`, a resque host with the pool service removed) via `spec/support/cap.rb`, and asserts on hook order and the commands each host gets. Dry-run `capture` returns "", so every host looks empty: the "already current, skip" paths can only be tested in the helper specs.
+- `spec/verify_app_spec.rb` — runs `files/verify_app.rb` under `ruby -e` with a prelude that fakes ActiveRecord, Redis and Resque, and parses the output with `Verify.parse_app_output`.
 - `spec/resque_pool_app_spec.rb` — runs `files/resque-pool-app` under bash with a temp `APPS_ROOT` and a fake `ps` on `PATH`.
 
 Nothing tests the systemd unit files themselves; `systemd-analyze verify` needs Linux.
@@ -34,13 +35,14 @@ Boundary: this gem is glue between an app and the hg-packer AMI. The AMI owns th
 - `tasks/hgpacker.rake` — defaults, `hgpacker:setup` (`required_packages` + `host_files`, hooked after `deploy:check`), `hgpacker:check`.
 - `tasks/services.rake` — `hgpacker:restart`, hooked via `deploy:restart` after `deploy:publishing`.
 - `tasks/resque.rake` — `hgpacker:resque:check_stale`, hooked `before :deploy`, and `hgpacker:resque:start`, hooked `after "deploy:failed"`.
+- `tasks/verify.rake` — `hgpacker_check` and `hgpacker:verify` (`checks`, `report`); `hgpacker/verify.rb` holds the Recorder and parsing. The in-app checks are `files/verify_app.rb`, piped to `bin/rails runner -` because consumers have the gem in the development group; it must stay read-only. `/up`, ALB and `/cable` checks belong to the deploy workflow, not here.
 - `files/` — default host-file sources. `resque-pool@.service` and `resque-pool-app` came from thoth's hosts (commit 9ed6cdd); keep later changes to them minimal and deliberate, since thoth's adoption is checked by diffing against that baseline.
 - Helpers are `def`s inside namespace blocks, which makes them global methods on the Rake DSL; prefix them `hgpacker_`.
 - Defaults are set in tasks hooked `after "load:defaults"`. Host files and services each have a gem default setting (`hgpacker_default_*`) and an app setting (`hgpacker_*`) merged over it by key, with `nil` removing a default.
 
 ## Configurable settings
 
-See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_user_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`.
+See README.md: `:required_packages`, `:hgpacker_host_files`, `:hgpacker_resque_memory`, `:hgpacker_user_memory`, `:hgpacker_services`, `:hgpacker_manifest_path`, and the `:hgpacker_verify_*` settings.
 
 ## Conventions
 

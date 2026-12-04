@@ -12,7 +12,7 @@ module Cap
   FAKE_AWS = File.expand_path("fake_aws", __dir__)
   RUNS = {} # rubocop:disable Style/MutableConstant -- memo shared across examples
 
-  Result = Struct.new(:output) do
+  Result = Struct.new(:output, :status) do
     # host => [command, ...] in the order run on that host
     def commands
       output.scan(%r{Running (?:/usr/bin/env )?(.*) as \w+@(\S+)$}).each_with_object(Hash.new {|h, k| h[k] = [] }) do |(command, host), hosts|
@@ -29,12 +29,12 @@ module Cap
     end
   end
 
-  def self.run(*args, env: {})
-    RUNS[[env, *args]] ||= begin
+  def self.run(*args, env: {}, allow_failure: false)
+    RUNS[[env, allow_failure, *args]] ||= begin
       output, status = Open3.capture2e({ "BUNDLE_GEMFILE" => GEMFILE, "PATH" => "#{FAKE_AWS}:#{ENV.fetch('PATH')}" }.merge(env), "bundle", "exec", "cap", *args, "--dry-run", chdir: APP)
-      raise "cap #{args.join(' ')} failed:\n#{output}" unless status.success?
+      raise "cap #{args.join(' ')} failed:\n#{output}" unless status.success? || allow_failure
 
-      Result.new(output.gsub(%r{\e\[[0-9;]*m}, ""))
+      Result.new(output.gsub(%r{\e\[[0-9;]*m}, ""), status)
     end
   end
 end

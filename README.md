@@ -111,6 +111,7 @@ Every task can also be run by hand:
 | `hgpacker:resque:check_stale` | The stale-master check |
 | `hgpacker:resque:start` | Start `resque-pool@<app>` on `:resque` hosts |
 | `hgpacker:check` | Compare the configured files, each host's manifest, and the files on the host; print every disagreement and fail if there is any |
+| `hgpacker:verify` | The smoke test below: `hgpacker:verify:checks`, then `hgpacker:verify:report` |
 
 `hgpacker:check` compares content digests only; a changed mode or owner is not
 reported (the next deploy fixes it anyway).
@@ -239,6 +240,70 @@ to the one installed):
 sudo ln -s /usr/lib/fullstaq-ruby/versions/3.3.4-jemalloc/bin/ruby /usr/local/bin/rails-ruby
 ```
 
+## Smoke test
+
+`cap <stage> hgpacker:verify` checks the infrastructure and platform glue on each
+host after an AMI roll. It never touches app behaviour, has no side effects beyond
+a ping, and prints no secrets (the in-app script boots the app, so its credentials
+are loaded). Run it from a checkout of the deployed ref: otherwise
+`checkout matches the deployed release` fails, and `manifest matches` fails too,
+with a `skipped:` detail, rather than report false drift. It does not run `deploy:check`.
+
+`hgpacker:verify:checks` runs these on every host, scoped by the host's roles
+(its `Roles` tag, or the stage's `default_roles`):
+
+| Check | Passes when |
+|---|---|
+| `reachable` | the host answers over SSH (an unreachable host fails and skips its remaining checks; other hosts still run) |
+| `checkout matches the deployed release` | `git rev-parse HEAD` equals `current/REVISION` |
+| `deployer is uid 1001` | `id -u deployer` is 1001 |
+| `<unit> is active` / `<unit> is absent` | each `:hgpacker_services` unit for the host's roles is active, and each unit for a role it lacks is not |
+| `manifest matches` | `hgpacker:check` finds no drift |
+| `no errors in the journal since boot` | `journalctl -b -p err` for the host's units has no lines outside `:hgpacker_verify_journal_ignore` (passes without checking when the host has no units) |
+| `database select 1` | `select 1` through the app's own ActiveRecord connection |
+| `redis ping` | the app's Redis answers (only if `:hgpacker_verify_redis` is set) |
+| `resque workers registered` | a worker on this host is in `Resque.workers` (`:resque` hosts only; enqueues nothing) |
+
+The last three run in the release as one script, `files/verify_app.rb`, piped to
+`bin/rails runner -` (the gem is usually in the `development` group, so nothing of
+it is on the box). If the script prints no results, one `in-app checks ran` failure
+records why. A clean run records a passing `in-app checks ran` row as well.
+
+Checks record a result and carry on; nothing raises. Add your own with
+`hgpacker_check` inside `on`, and hook the task in:
+
+```ruby
+namespace :thoth do
+  task :verify_caduceus do
+    on roles(:app) do
+      hgpacker_check("caduceus answers", role: "app", timeout: 10) do
+        capture(:curl, "-fsS", "http://localhost:4000/ping")
+      end
+    end
+  end
+end
+after "hgpacker:verify:checks", "thoth:verify_caduceus"
+```
+
+The block passes unless it returns `false`/`nil` or raises; a returned String is the
+detail. A check that outlasts its timeout fails.
+
+`hgpacker:verify:report` runs last: pretty JSON (one entry per check: `name`,
+`host`, `role`, `status`, `detail`, `duration`), then a summary, and exit status 1 if
+any check failed or none ran. `HGPACKER_VERIFY_REPORT=<path>` (or
+`:hgpacker_verify_report_path`) also writes the JSON to a file.
+
+Left to the deploy workflow, which tests from outside the box: `/up`, ALB target
+health, `/cable`, and log delivery to CloudWatch or SigNoz.
+
+| Setting | Default | |
+|---|---|---|
+| `:hgpacker_verify_timeout` | `30` | seconds per check. The in-app script has three limits: each of its checks gets 1x, the remote `timeout` kills it at 2x, and the `in-app checks ran` check gives up at 3x |
+| `:hgpacker_verify_skip` | `[]` | check names to leave out, including the in-app ones. Skipping `reachable` runs the other checks without the SSH gate |
+| `:hgpacker_verify_redis` | `nil` | a Ruby expression, evaluated in the app, for an object that answers `ping`, e.g. `"Resque.redis"` |
+| `:hgpacker_verify_journal_ignore` | `[]` | regexps for known journal noise |
+| `:hgpacker_verify_report_path` | `$HGPACKER_VERIFY_REPORT` | where to write the JSON |
+
 ## Host contract
 
 The deploy user needs passwordless sudo for:
@@ -249,6 +314,7 @@ The deploy user needs passwordless sudo for:
   `/etc/hgpacker` for the manifest
 - `systemctl daemon-reload`, `systemctl enable`, and each configured verb
   (by default `reload-or-restart` and `start`)
+- `journalctl` (for `hgpacker:verify`)
 
 It also needs a writable home directory (files are uploaded there before
 `install` moves them) and read access to the installed files (`sha256sum`, `stat`).
