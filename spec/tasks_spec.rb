@@ -181,6 +181,14 @@ RSpec.describe "hgpacker tasks", type: :task do
       expect(run.output).to include("lookup failed")
     end
 
+    it "fails discovery with resolve's own error when an instance is stopped" do
+      json = JSON.parse(instances(["i-1", "aws0", "web+app+db"]))
+      json["Reservations"][0]["Instances"][0]["State"]["Name"] = "stopped"
+      run = Cap.run("healthy", "hgpacker:doctor", env: { "FAKE_AWS_JSON" => json.to_json }, allow_failure: true)
+      expect(run.status.exitstatus).to eq(1)
+      expect(run.output).to match(%r{discovery +FAIL.*is stopped; start it before deploying})
+    end
+
     it "fails when no discovered host has the db role" do
       run = Cap.run("healthy", "hgpacker:doctor", env: { "FAKE_AWS_JSON" => instances(["i-1", "aws0", "web+resque"]) }, allow_failure: true)
       expect(run.output).to match(%r{db role +FAIL})

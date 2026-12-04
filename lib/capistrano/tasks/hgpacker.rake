@@ -11,10 +11,11 @@ def hgpacker_servers(default_roles: Capistrano::Hgpacker::Servers::DEFAULT_ROLES
       hosts: ENV.fetch("DEPLOY_HOSTS", nil), application: fetch(:application), stage: fetch(:stage),
       names: names, default_roles: default_roles, host_suffix: host_suffix
     )
-  rescue ArgumentError
+  rescue ArgumentError => e
     # hgpacker:doctor reports a failed lookup itself, rather than the stage failing to load.
     raise unless Rake.application.top_level_tasks.any? {|t| t == "doctor" || t.start_with?("doctor:", "hgpacker:doctor") }
 
+    Capistrano::Hgpacker::Servers.call[:error] = e.message
     servers = []
   end
   servers.each do |host, roles|

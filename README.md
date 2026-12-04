@@ -264,7 +264,7 @@ hgpacker (12 checks)
     deploy_to: remove your :deploy_to, or set it to "/var/www/talaria"
     linked log: append :linked_dirs, "log"
 
-    11 passed, 1 warning(s), 1 failed
+    10 passed, 1 warning(s), 1 failed
 ```
 
 | Check | `FAIL` (unless noted) when |

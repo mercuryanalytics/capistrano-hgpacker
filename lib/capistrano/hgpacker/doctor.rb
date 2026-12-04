@@ -139,11 +139,13 @@ module Capistrano
         bad = instances.reject {|i| Servers::HOSTNAME.match?(i.name.to_s) }
         return pass("host names", "every Name tag is a plain hostname") if bad.empty?
 
-        failure("host names", bad.map {|i| "#{i.id} (#{i.name.to_s.empty? ? 'no Name tag' : i.name.inspect})" }.join(", "), "tag the instance Name=<hostname> using letters, digits, . _ -")
+        # With DEPLOY_HOSTS the id is the ssh host and the Name is never read, so only developers' runs are affected.
+        report = Servers.split(c.servers_call&.dig(:hosts)).empty? ? :failure : :warning
+        send(report, "host names", bad.map {|i| "#{i.id} (#{i.name.to_s.empty? ? 'no Name tag' : i.name.inspect})" }.join(", "), "tag the instance Name=<hostname> using letters, digits, . _ -")
       end
 
       def check_linked_log(c)
-        return pass("linked log", "log is linked") if Array(c.linked_dirs).any? {|d| %w[log shared/log].include?(d.to_s) }
+        return pass("linked log", "log is linked") if Array(c.linked_dirs).any? {|d| d.to_s == "log" }
 
         warning("linked log", "log is not in linked_dirs, so it is lost on each release", 'append :linked_dirs, "log"')
       end

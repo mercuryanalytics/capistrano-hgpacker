@@ -66,6 +66,14 @@ RSpec.describe Capistrano::Hgpacker::Doctor do
       expect(statuses(linked_dirs: [])["linked log"]).to eq(:warn)
     end
 
+    it "warns, rather than failing, on a bad Name when DEPLOY_HOSTS selects the hosts" do
+      expect(statuses(servers_call: { hosts: "i-1", default_roles: %w[web app db] }, instances: [instance("i-1", nil)])["host names"]).to eq(:warn)
+    end
+
+    it "warns that shared/log links nothing" do
+      expect(statuses(linked_dirs: ["shared/log"])["linked log"]).to eq(:warn)
+    end
+
     it "warns about an instance id or an IP in the stage config" do
       expect(statuses(config_files: { "config/deploy/production.rb" => "server \"10.0.0.4\"\n" })["hard-coded hosts"]).to eq(:warn)
       expect(statuses(config_files: { "config/deploy/production.rb" => "ENV[\"X\"] = \"i-0123456789abcdef0\"\n" })["hard-coded hosts"]).to eq(:warn)

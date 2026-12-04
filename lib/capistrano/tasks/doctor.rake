@@ -6,7 +6,9 @@ namespace :hgpacker do
     declared = Capistrano::Hgpacker::Servers.declared
     servers = env.servers.to_a
     instances = lookup_error = nil
-    if call
+    if call&.dig(:error)
+      lookup_error = call[:error]
+    elsif call
       begin
         instances = Capistrano::Hgpacker::Servers.instances(hosts: call[:hosts], application: fetch(:application), stage: fetch(:stage), names: call[:names])
       rescue ArgumentError => e
