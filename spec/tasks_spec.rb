@@ -152,6 +152,53 @@ RSpec.describe "hgpacker tasks", type: :task do
     end
   end
 
+  describe "hgpacker:doctor" do
+    def instances(*specs)
+      { "Reservations" => [{ "Instances" => specs.map do |id, name, roles|
+        tags = [{ "Key" => "Name", "Value" => name }]
+        tags << { "Key" => "Roles", "Value" => roles } if roles
+        { "InstanceId" => id, "State" => { "Name" => "running" }, "Tags" => tags }
+      end }] }.to_json
+    end
+
+    let(:fleet) { { "FAKE_AWS_JSON" => instances(["i-1", "aws0", "web+app+db"]) } }
+
+    it "runs after cap's own doctor, and exits 0 for a conforming stage" do
+      run = Cap.run("healthy", "doctor", "--trace", env: fleet)
+      expect(run.executed_tasks).to include("doctor", "hgpacker:doctor")
+      expect(run.executed_tasks.index("hgpacker:doctor")).to be > run.executed_tasks.index("doctor")
+      expect(run.output).to include("12 passed, 0 warning(s), 0 failed")
+    end
+
+    it "exits non-zero, and still runs every check, when one fails" do
+      run = Cap.run("production", "hgpacker:doctor", allow_failure: true)
+      expect(run.status.exitstatus).to eq(1)
+      expect(run.output).to match(%r{deploy user +PASS.*\n.*passenger +PASS.*\n.*servers +FAIL.*\n.*\n.*linked log +WARN.*\n.*hard-coded hosts +PASS}m)
+    end
+
+    it "reports a failed lookup instead of failing to load the stage" do
+      run = Cap.run("healthy", "hgpacker:doctor", env: { "FAKE_AWS_JSON" => "" }, allow_failure: true)
+      expect(run.output).to include("lookup failed")
+    end
+
+    it "fails discovery with resolve's own error when an instance is stopped" do
+      json = JSON.parse(instances(["i-1", "aws0", "web+app+db"]))
+      json["Reservations"][0]["Instances"][0]["State"]["Name"] = "stopped"
+      run = Cap.run("healthy", "hgpacker:doctor", env: { "FAKE_AWS_JSON" => json.to_json }, allow_failure: true)
+      expect(run.status.exitstatus).to eq(1)
+      expect(run.output).to match(%r{discovery +FAIL.*is stopped; start it before deploying})
+    end
+
+    it "fails when no discovered host has the db role" do
+      run = Cap.run("healthy", "hgpacker:doctor", env: { "FAKE_AWS_JSON" => instances(["i-1", "aws0", "web+resque"]) }, allow_failure: true)
+      expect(run.output).to match(%r{db role +FAIL})
+    end
+
+    it "sends no command to any host" do
+      expect(Cap.run("healthy", "hgpacker:doctor", env: fleet).all_commands).to be_empty
+    end
+  end
+
   describe "hgpacker:verify", :aggregate_failures do
     let(:report) { File.join(Dir.mktmpdir, "report.json") }
     let(:run) { Cap.run("production", "hgpacker:verify", "--trace", env: { "HGPACKER_VERIFY_REPORT" => report, "LOG_LEVEL" => "debug" }, allow_failure: true) }

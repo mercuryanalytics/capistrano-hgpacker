@@ -111,6 +111,7 @@ Every task can also be run by hand:
 | `hgpacker:resque:check_stale` | The stale-master check |
 | `hgpacker:resque:start` | Start `resque-pool@<app>` on `:resque` hosts |
 | `hgpacker:check` | Compare the configured files, each host's manifest, and the files on the host; print every disagreement and fail if there is any |
+| `hgpacker:doctor` | The config checks above; hooked after Capistrano's `doctor` |
 | `hgpacker:verify` | The smoke test below: `hgpacker:verify:checks`, then `hgpacker:verify:report` |
 
 `hgpacker:check` compares content digests only; a changed mode or owner is not
@@ -238,6 +239,56 @@ to the one installed):
 
 ```sh
 sudo ln -s /usr/lib/fullstaq-ruby/versions/3.3.4-jemalloc/bin/ruby /usr/local/bin/rails-ruby
+```
+
+## Doctor
+
+`cap <stage> doctor` runs Capistrano's own report, then `hgpacker:doctor`, which checks
+that the deploy config suits an AMI built by hg-packer. `cap <stage> hgpacker:doctor`
+runs it alone. It is read-only: no SSH, no release needed. It calls the `aws` CLI to find
+the stage's hosts, and says so if credentials are missing. It needs only the stage that
+you name, so run it once per stage (CI can).
+
+Output follows `cap doctor`'s format: a blue `hgpacker (N checks)` title, a table indented
+four spaces with one row per check (name, then `PASS`, `WARN` in yellow or `FAIL` in red, then the reason), the fix for
+each warning or failure, then the counts. Every check runs even if another fails. The exit
+status is 1 if any check is `FAIL`; `WARN` leaves it 0.
+
+```
+hgpacker (12 checks)
+
+    names           PASS application and stages are plain names
+    deploy_to       FAIL is "/srv/talaria"
+    linked log      WARN log is not in linked_dirs, so it is lost on each release
+
+    deploy_to: remove your :deploy_to, or set it to "/var/www/talaria"
+    linked log: append :linked_dirs, "log"
+
+    10 passed, 1 warning(s), 1 failed
+```
+
+| Check | `FAIL` (unless noted) when |
+|---|---|
+| `names` | `:application` or any stage name isn't `[A-Za-z0-9_-]+` |
+| `deploy_to` | it isn't `/var/www/<application>` |
+| `deploy user` | a server's user isn't `deployer` (or none is set) |
+| `passenger` | `capistrano/passenger` is loaded: `passenger:restart` is defined, or a `:passenger_*` setting exists |
+| `servers` | the stage has `server`/`role` lines that `hgpacker_servers` didn't declare, or doesn't call it |
+| `discovery`, `web role`, `db role` | discovery finds no host, or no host has `web`, or none has `db` (migrations run there; an untagged box defaults to `web`, `app`, `db`) |
+| `host names` | a discovered host's `Name` tag isn't a plain hostname |
+| `linked log` | `WARN`: `log` isn't in `:linked_dirs` |
+| `hard-coded hosts` | `WARN`: an instance id or IP appears in `config/deploy.rb` or the stage file |
+| `resque restart` | `WARN`: the app's own config or `lib/capistrano/tasks` restarts `resque-pool@`; the gem already does on `:resque` hosts |
+
+The checks that scan files read `config/deploy.rb`, the stage file and
+`lib/capistrano/tasks/*.rake` as text, and skip comment lines. Checks that need a release
+(such as `.ruby-version` being left out of it) or the app's code aren't here.
+
+An app that installs its own systemd unit can add its own functioning-check to the smoke
+test with a plain Capistrano hook:
+
+```ruby
+after "hgpacker:verify:checks", "app:verify_unit"
 ```
 
 ## Smoke test

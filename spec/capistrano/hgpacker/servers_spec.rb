@@ -115,4 +115,18 @@ RSpec.describe Capistrano::Hgpacker::Servers do
       expect(described_class.parse_instances(json)).to eq([described_class::Instance.new("i-a", "aws0", %w[web app], "running"), described_class::Instance.new("i-b", nil, [], "stopped")])
     end
   end
+
+  describe ".instances" do
+    it "looks up DEPLOY_HOSTS ids, without validating them" do
+      found.push(instance("i-a", nil))
+      expect(described_class.instances(hosts: "i-a", application: "talaria", stage: "production", aws: aws)).to eq(found)
+      expect(calls).to eq([["--instance-ids", "i-a"]])
+    end
+
+    it "otherwise filters by Application and Environment, and returns stopped instances too" do
+      found.push(instance("i-a", "aws0", "web", "stopped"))
+      expect(described_class.instances(hosts: nil, application: "talaria", stage: "production", aws: aws)).to eq(found)
+      expect(calls.first).to include("Name=tag:Application,Values=talaria", "Name=tag:Environment,Values=production")
+    end
+  end
 end
